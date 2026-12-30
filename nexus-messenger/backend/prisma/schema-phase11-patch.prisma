@@ -1,0 +1,37 @@
+model StickerPacks {
+  id           String     @id @default(uuid())
+  slug         String     @unique
+  title        String
+  author       String
+  licenseNote  String     // حقوق الاستخدام ومصدر الحزمة
+  isAnimated   Boolean    @default(false)
+  isOfficial   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  stickers     Stickers[]
+}
+
+model Stickers {
+  id           String       @id @default(uuid())
+  packId       String
+  emojiHint    String?
+  assetUrl     String
+  mimeType     String       // image/webp, image/png, video/webm
+  width        Int
+  height       Int
+  sortOrder    Int          @default(0)
+
+  pack         StickerPacks @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@index([packId, sortOrder])
+}
+
+model UserFavoriteStickers {
+  id         String   @id @default(uuid())
+  userId     String
+  stickerId  String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, stickerId])
+  @@index([userId, createdAt])
+}

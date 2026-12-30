@@ -1,0 +1,64 @@
+enum KeyType {
+  IDENTITY
+  SIGNED_PREKEY
+  ONE_TIME_PREKEY
+}
+
+enum MessageDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum PairingPurpose {
+  CONTACT_ADD
+  DEVICE_LINK
+  GROUP_INVITE
+  LOCAL_PAIRING
+}
+
+enum PairingStatus {
+  PENDING
+  CONFIRMED
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
+model DeviceKeys {
+  id            String    @id @default(uuid())
+  deviceId      String
+  keyType       KeyType
+  keyId         String
+  publicKey     String
+  signature     String?
+  expiresAt     DateTime?
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  device        Devices   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, keyType, keyId])
+  @@index([deviceId, keyType, consumedAt])
+}
+
+model PairingSessions {
+  id                String         @id @default(uuid())
+  initiatorUserId   String
+  initiatorDeviceId String
+  purpose           PairingPurpose
+  nonceHash         String         @unique
+  targetUserId      String?
+  targetDeviceId    String?
+  metadata          Json?
+  status            PairingStatus  @default(PENDING)
+  expiresAt         DateTime
+  confirmedAt       DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime       @default(now())
+
+  @@index([initiatorUserId, status, expiresAt])
+}

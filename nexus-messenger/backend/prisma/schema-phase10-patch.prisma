@@ -1,0 +1,73 @@
+enum GroupMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MediaUploadStatus {
+  PENDING
+  UPLOADING
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+model Groups {
+  id          String             @id @default(uuid())
+  title       String
+  description String?
+  ownerUserId String
+  isPrivate   Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  members     GroupMembers[]
+  invitations GroupInvitations[]
+}
+
+model GroupMembers {
+  id        String          @id @default(uuid())
+  groupId   String
+  userId    String
+  role      GroupMemberRole @default(MEMBER)
+  muted     Boolean         @default(false)
+  joinedAt  DateTime        @default(now())
+
+  group     Groups          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model GroupInvitations {
+  id         String    @id @default(uuid())
+  groupId    String
+  tokenHash  String    @unique
+  createdBy  String
+  expiresAt  DateTime
+  maxUses    Int       @default(1)
+  usedCount  Int       @default(0)
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  group      Groups    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, expiresAt])
+}
+
+model Attachments {
+  id           String            @id @default(uuid())
+  messageId    String?
+  uploaderId   String
+  fileName     String
+  mimeType     String
+  sizeBytes    BigInt
+  sha256Hex    String
+  totalChunks  Int
+  status       MediaUploadStatus @default(PENDING)
+  storageKey   String            @unique
+  createdAt    DateTime          @default(now())
+  completedAt  DateTime?
+
+  @@index([uploaderId, status])
+}

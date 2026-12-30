@@ -1,0 +1,75 @@
+enum StatusMediaType {
+  TEXT
+  IMAGE
+  VIDEO
+}
+
+enum StatusAudience {
+  CONTACTS
+  CONTACTS_EXCEPT
+  ONLY_SHARE_WITH
+}
+
+model Statuses {
+  id              String          @id @default(uuid())
+  authorUserId    String
+  mediaType       StatusMediaType
+  captionOrText   String?
+  attachmentId    String?
+  backgroundColor String?         // للحالات النصية
+  audience        StatusAudience  @default(CONTACTS)
+  expiresAt       DateTime        // غالباً بعد 24 ساعة أو مدة مخصصة
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  views           StatusViews[]
+  reactions       StatusReactions[]
+  audienceRules   StatusAudienceRules[]
+
+  @@index([authorUserId, expiresAt])
+  @@index([expiresAt, deletedAt])
+}
+
+model StatusAudienceRules {
+  id         String   @id @default(uuid())
+  statusId   String
+  targetUserId String
+
+  status     Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, targetUserId])
+}
+
+model StatusViews {
+  id        String   @id @default(uuid())
+  statusId  String
+  viewerId  String
+  viewedAt  DateTime @default(now())
+
+  status    Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, viewerId])
+  @@index([statusId, viewedAt])
+}
+
+model StatusReactions {
+  id        String   @id @default(uuid())
+  statusId  String
+  actorId   String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  status    Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, actorId])
+}
+
+model MutedStatusAuthors {
+  id           String   @id @default(uuid())
+  userId       String
+  mutedUserId  String
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, mutedUserId])
+  @@index([userId])
+}

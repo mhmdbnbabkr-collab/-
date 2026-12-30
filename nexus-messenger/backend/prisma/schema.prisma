@@ -1,0 +1,701 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageKind {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  FILE
+  LOCATION
+  SYSTEM
+}
+
+enum MessageState {
+  QUEUED
+  ACCEPTED
+  DELIVERED
+  READ
+  FAILED
+}
+
+enum ReceiptStatus {
+  DELIVERED
+  READ
+}
+
+enum OtpChannel {
+  EMAIL
+  PHONE
+}
+
+enum OtpPurpose {
+  VERIFY_EMAIL
+  VERIFY_PHONE
+  PASSWORD_RESET
+  LOGIN
+}
+
+enum DeviceKeyType {
+  IDENTITY_PUBLIC
+  SIGNED_PREKEY
+  ONE_TIME_PREKEY
+}
+
+enum PrivacyVisibility {
+  EVERYONE
+  CONTACTS
+  NOBODY
+}
+
+model User {
+  id              String               @id @default(uuid()) @db.Uuid
+  username        String               @unique
+  email           String?              @unique
+  phone           String?              @unique
+  displayName     String
+  passwordHash    String
+  isActive        Boolean              @default(true)
+  emailVerifiedAt DateTime?
+  phoneVerifiedAt DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  profile         Profile?
+  devices         Device[]
+  sessions        DeviceSession[]
+  otpChallenges   OtpChallenge[]
+  memberships     ConversationMember[]
+  messages        Message[]
+  receipts        MessageReceipt[]
+  blockedByMe     BlockedUser[]        @relation("Blocker")
+  blockedMe       BlockedUser[]        @relation("Blocked")
+  auditLogs       AuditLog[]
+
+  @@index([isActive])
+}
+
+model Profile {
+  userId              String            @id @db.Uuid
+  bio                 String?
+  avatarUrl           String?
+  statusText          String?
+  lastSeenVisibility  PrivacyVisibility @default(CONTACTS)
+  readReceiptsEnabled Boolean           @default(true)
+  updatedAt           DateTime          @updatedAt
+  user                User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Device {
+  id                String           @id @default(uuid()) @db.Uuid
+  userId            String           @db.Uuid
+  deviceName        String
+  platform          String           @default("android")
+  deviceFingerprint String?
+  appVersion        String?
+  osVersion         String?
+  pushToken         String?
+  identityKey       String?
+  isRevoked         Boolean          @default(false)
+  revokedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  lastSeenAt        DateTime?
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keys              DeviceKey[]
+  sessions          DeviceSession[]
+  sentMessages      Message[]
+  receipts          MessageReceipt[]
+
+  @@unique([userId, deviceFingerprint])
+  @@index([userId, isRevoked])
+}
+
+model DeviceKey {
+  id         String        @id @default(uuid()) @db.Uuid
+  deviceId   String        @db.Uuid
+  keyType    DeviceKeyType
+  keyId      Int?
+  publicKey  String
+  signature  String?
+  algorithm  String        @default("x25519")
+  isActive   Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+  rotatedAt  DateTime?
+  consumedAt DateTime?
+  device     Device        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, keyType, isActive])
+}
+
+model DeviceSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  deviceId         String    @db.Uuid
+  refreshTokenHash String    @unique
+  ipAddress        String?
+  userAgent        String?
+  expiresAt        DateTime
+  lastUsedAt       DateTime  @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device           Device    @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([deviceId, revokedAt])
+  @@index([expiresAt])
+}
+
+model OtpChallenge {
+  id          String     @id @default(uuid()) @db.Uuid
+  userId      String?    @db.Uuid
+  channel     OtpChannel
+  target      String
+  codeHash    String
+  purpose     OtpPurpose
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime   @default(now())
+  user        User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([target, purpose, consumedAt])
+  @@index([expiresAt])
+}
+
+model BlockedUser {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @db.Uuid
+  deviceId  String?  @db.Uuid
+  action    String
+  ipAddress String?
+  userAgent String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+}
+
+model Conversation {
+  id            String               @id @default(uuid()) @db.Uuid
+  type          ConversationType
+  title         String?
+  createdById   String?              @db.Uuid
+  lastMessageAt DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  members       ConversationMember[]
+  messages      Message[]
+
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  conversationId   String           @db.Uuid
+  userId           String           @db.Uuid
+  role             ConversationRole @default(MEMBER)
+  lastReadSequence Int              @default(0)
+  mutedUntil       DateTime?
+  joinedAt         DateTime         @default(now())
+  conversation     Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id              String           @id @default(uuid()) @db.Uuid
+  conversationId  String           @db.Uuid
+  senderId        String           @db.Uuid
+  senderDeviceId  String?          @db.Uuid
+  clientMessageId String           @unique
+  protocolVersion Int              @default(1)
+  sequenceNumber  Int
+  kind            MessageKind      @default(TEXT)
+  ciphertext      Bytes
+  replyToId       String?          @db.Uuid
+  state           MessageState     @default(ACCEPTED)
+  editedAt        DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime         @default(now())
+  conversation    Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender          User             @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  senderDevice    Device?          @relation(fields: [senderDeviceId], references: [id], onDelete: SetNull)
+  replyTo         Message?         @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies         Message[]        @relation("MessageReplies")
+  receipts        MessageReceipt[]
+
+  @@unique([conversationId, sequenceNumber])
+  @@index([conversationId, createdAt])
+  @@index([senderId, createdAt])
+  @@index([senderDeviceId])
+}
+
+model MessageReceipt {
+  id          String        @id @default(uuid()) @db.Uuid
+  messageId   String        @db.Uuid
+  userId      String        @db.Uuid
+  deviceId    String        @db.Uuid
+  status      ReceiptStatus
+  deliveredAt DateTime      @default(now())
+  readAt      DateTime?
+  message     Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device      Device        @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, deviceId])
+  @@index([messageId, status])
+  @@index([userId])
+}
+
+// === Merged Phase 5-13 Schema Additions ===
+
+// From schema-phase5-6-patch.prisma
+enum KeyType {
+  IDENTITY
+  SIGNED_PREKEY
+  ONE_TIME_PREKEY
+}
+
+// From schema-phase5-6-patch.prisma
+enum MessageDeliveryStatus {
+  PENDING
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+}
+
+// From schema-phase5-6-patch.prisma
+enum PairingPurpose {
+  CONTACT_ADD
+  DEVICE_LINK
+  GROUP_INVITE
+  LOCAL_PAIRING
+}
+
+// From schema-phase5-6-patch.prisma
+enum PairingStatus {
+  PENDING
+  CONFIRMED
+  CONSUMED
+  EXPIRED
+  REVOKED
+}
+
+// From schema-phase5-6-patch.prisma
+model DeviceKeys {
+  id            String    @id @default(uuid())
+  deviceId      String
+  keyType       KeyType
+  keyId         String
+  publicKey     String
+  signature     String?
+  expiresAt     DateTime?
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  device        Devices   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, keyType, keyId])
+  @@index([deviceId, keyType, consumedAt])
+}
+
+// From schema-phase5-6-patch.prisma
+model PairingSessions {
+  id                String         @id @default(uuid())
+  initiatorUserId   String
+  initiatorDeviceId String
+  purpose           PairingPurpose
+  nonceHash         String         @unique
+  targetUserId      String?
+  targetDeviceId    String?
+  metadata          Json?
+  status            PairingStatus  @default(PENDING)
+  expiresAt         DateTime
+  confirmedAt       DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime       @default(now())
+
+  @@index([initiatorUserId, status, expiresAt])
+}
+
+// From schema-phase10-patch.prisma
+enum GroupMemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+// From schema-phase10-patch.prisma
+enum MediaUploadStatus {
+  PENDING
+  UPLOADING
+  COMPLETED
+  FAILED
+  EXPIRED
+}
+
+// From schema-phase10-patch.prisma
+model Groups {
+  id          String             @id @default(uuid())
+  title       String
+  description String?
+  ownerUserId String
+  isPrivate   Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  members     GroupMembers[]
+  invitations GroupInvitations[]
+}
+
+// From schema-phase10-patch.prisma
+model GroupMembers {
+  id        String          @id @default(uuid())
+  groupId   String
+  userId    String
+  role      GroupMemberRole @default(MEMBER)
+  muted     Boolean         @default(false)
+  joinedAt  DateTime        @default(now())
+
+  group     Groups          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+// From schema-phase10-patch.prisma
+model GroupInvitations {
+  id         String    @id @default(uuid())
+  groupId    String
+  tokenHash  String    @unique
+  createdBy  String
+  expiresAt  DateTime
+  maxUses    Int       @default(1)
+  usedCount  Int       @default(0)
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  group      Groups    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, expiresAt])
+}
+
+// From schema-phase10-patch.prisma
+model Attachments {
+  id           String            @id @default(uuid())
+  messageId    String?
+  uploaderId   String
+  fileName     String
+  mimeType     String
+  sizeBytes    BigInt
+  sha256Hex    String
+  totalChunks  Int
+  status       MediaUploadStatus @default(PENDING)
+  storageKey   String            @unique
+  createdAt    DateTime          @default(now())
+  completedAt  DateTime?
+
+  @@index([uploaderId, status])
+}
+
+// From schema-phase11-patch.prisma
+model StickerPacks {
+  id           String     @id @default(uuid())
+  slug         String     @unique
+  title        String
+  author       String
+  licenseNote  String     // حقوق الاستخدام ومصدر الحزمة
+  isAnimated   Boolean    @default(false)
+  isOfficial   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+
+  stickers     Stickers[]
+}
+
+// From schema-phase11-patch.prisma
+model Stickers {
+  id           String       @id @default(uuid())
+  packId       String
+  emojiHint    String?
+  assetUrl     String
+  mimeType     String       // image/webp, image/png, video/webm
+  width        Int
+  height       Int
+  sortOrder    Int          @default(0)
+
+  pack         StickerPacks @relation(fields: [packId], references: [id], onDelete: Cascade)
+
+  @@index([packId, sortOrder])
+}
+
+// From schema-phase11-patch.prisma
+model UserFavoriteStickers {
+  id         String   @id @default(uuid())
+  userId     String
+  stickerId  String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, stickerId])
+  @@index([userId, createdAt])
+}
+
+// From schema-phase12-patch.prisma
+enum CallType {
+  VOICE
+  VIDEO
+  GROUP_VOICE
+  GROUP_VIDEO
+}
+
+// From schema-phase12-patch.prisma
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  MISSED
+  REJECTED
+  FAILED
+}
+
+// From schema-phase12-patch.prisma
+enum CallParticipantRole {
+  CALLER
+  CALLEE
+  PARTICIPANT
+}
+
+// From schema-phase12-patch.prisma
+model Calls {
+  id              String             @id @default(uuid())
+  conversationId  String?
+  initiatorUserId String
+  callType        CallType
+  status          CallStatus         @default(RINGING)
+  startedAt       DateTime           @default(now())
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  endReason       String?
+
+  participants    CallParticipants[]
+
+  @@index([initiatorUserId, startedAt])
+  @@index([conversationId, startedAt])
+}
+
+// From schema-phase12-patch.prisma
+model CallParticipants {
+  id         String              @id @default(uuid())
+  callId     String
+  userId     String
+  deviceId   String?
+  role       CallParticipantRole
+  joinedAt   DateTime            @default(now())
+  leftAt     DateTime?
+  muted      Boolean             @default(false)
+  cameraOn   Boolean             @default(false)
+
+  call       Calls               @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, joinedAt])
+}
+
+// From schema-phase13-patch.prisma
+enum StatusMediaType {
+  TEXT
+  IMAGE
+  VIDEO
+}
+
+// From schema-phase13-patch.prisma
+enum StatusAudience {
+  CONTACTS
+  CONTACTS_EXCEPT
+  ONLY_SHARE_WITH
+}
+
+// From schema-phase13-patch.prisma
+model Statuses {
+  id              String          @id @default(uuid())
+  authorUserId    String
+  mediaType       StatusMediaType
+  captionOrText   String?
+  attachmentId    String?
+  backgroundColor String?         // للحالات النصية
+  audience        StatusAudience  @default(CONTACTS)
+  expiresAt       DateTime        // غالباً بعد 24 ساعة أو مدة مخصصة
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  views           StatusViews[]
+  reactions       StatusReactions[]
+  audienceRules   StatusAudienceRules[]
+
+  @@index([authorUserId, expiresAt])
+  @@index([expiresAt, deletedAt])
+}
+
+// From schema-phase13-patch.prisma
+model StatusAudienceRules {
+  id         String   @id @default(uuid())
+  statusId   String
+  targetUserId String
+
+  status     Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, targetUserId])
+}
+
+// From schema-phase13-patch.prisma
+model StatusViews {
+  id        String   @id @default(uuid())
+  statusId  String
+  viewerId  String
+  viewedAt  DateTime @default(now())
+
+  status    Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, viewerId])
+  @@index([statusId, viewedAt])
+}
+
+// From schema-phase13-patch.prisma
+model StatusReactions {
+  id        String   @id @default(uuid())
+  statusId  String
+  actorId   String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  status    Statuses @relation(fields: [statusId], references: [id], onDelete: Cascade)
+
+  @@unique([statusId, actorId])
+}
+
+// From schema-phase13-patch.prisma
+model MutedStatusAuthors {
+  id           String   @id @default(uuid())
+  userId       String
+  mutedUserId  String
+  createdAt    DateTime @default(now())
+
+  @@unique([userId, mutedUserId])
+  @@index([userId])
+}
+
+// === Section 15 Alignment Additions ===
+
+enum NotificationType {
+  MESSAGE
+  CALL
+  GROUP_INVITE
+  PAIRING
+  STATUS
+  SYSTEM
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+model Contacts {
+  id            String   @id @default(uuid())
+  ownerUserId   String
+  contactUserId String
+  nickname      String?
+  verified      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  @@unique([ownerUserId, contactUserId])
+  @@index([ownerUserId])
+}
+
+model BlockedUsers {
+  id            String   @id @default(uuid())
+  blockerUserId String
+  blockedUserId String
+  reason        String?
+  createdAt     DateTime @default(now())
+
+  @@unique([blockerUserId, blockedUserId])
+  @@index([blockerUserId])
+}
+
+model Notifications {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String?
+  data      Json?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+model Reports {
+  id             String       @id @default(uuid())
+  reporterUserId String
+  targetUserId   String?
+  messageId      String?
+  groupId        String?
+  reason         String
+  details        String?
+  status         ReportStatus @default(OPEN)
+  createdAt      DateTime     @default(now())
+  resolvedAt     DateTime?
+
+  @@index([status, createdAt])
+}
+
+model AuditLogs {
+  id          String   @id @default(uuid())
+  actorUserId String?
+  deviceId    String?
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([actorUserId, createdAt])
+  @@index([entityType, entityId])
+}

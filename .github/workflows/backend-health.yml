@@ -1,0 +1,20 @@
+name: Backend Health & Render Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Deployed backend base URL (e.g. https://nexus-api.onrender.com)'
+        required: true
+        type: string
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe /health endpoint
+        run: |
+          URL="${{ inputs.base_url }}/health"
+          echo "Checking $URL"
+          curl -fsS --max-time 30 "$URL"
+          echo ""

@@ -1,0 +1,55 @@
+enum CallType {
+  VOICE
+  VIDEO
+  GROUP_VOICE
+  GROUP_VIDEO
+}
+
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  MISSED
+  REJECTED
+  FAILED
+}
+
+enum CallParticipantRole {
+  CALLER
+  CALLEE
+  PARTICIPANT
+}
+
+model Calls {
+  id              String             @id @default(uuid())
+  conversationId  String?
+  initiatorUserId String
+  callType        CallType
+  status          CallStatus         @default(RINGING)
+  startedAt       DateTime           @default(now())
+  answeredAt      DateTime?
+  endedAt         DateTime?
+  endReason       String?
+
+  participants    CallParticipants[]
+
+  @@index([initiatorUserId, startedAt])
+  @@index([conversationId, startedAt])
+}
+
+model CallParticipants {
+  id         String              @id @default(uuid())
+  callId     String
+  userId     String
+  deviceId   String?
+  role       CallParticipantRole
+  joinedAt   DateTime            @default(now())
+  leftAt     DateTime?
+  muted      Boolean             @default(false)
+  cameraOn   Boolean             @default(false)
+
+  call       Calls               @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, joinedAt])
+}
